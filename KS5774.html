@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Solar Mobile Charging Station</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+:root{font-family:Inter,system-ui,Arial,sans-serif;color:#17233d;background:#f4f7fc}*{box-sizing:border-box}body{margin:0}header{background:#fff;padding:20px 5%;display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid #e3eaf5}h1{font-size:clamp(19px,3vw,28px);margin:0}h2{font-size:19px;margin:0 0 18px}.muted{color:#6d7b92;font-size:13px}.badge{background:#fff1df;color:#a56b12;padding:8px 12px;border-radius:30px;font-weight:700;font-size:12px}main{max-width:1450px;margin:auto;padding:25px 5%}.stats,.slots,.charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.card{background:white;border:1px solid #e6ecf5;border-radius:17px;padding:22px;box-shadow:0 5px 24px #1b386008;margin-bottom:18px}.stat{border-left:4px solid #3280e8}.value{font-size:30px;font-weight:800;margin:10px 0 2px}.unit{font-size:14px;color:#75839b}.section{margin:25px 0 15px}.slots{margin-bottom:18px}.slothead{display:flex;align-items:center;justify-content:space-between;gap:10px}.switch{display:flex;align-items:center;gap:8px;font-weight:600}.switch input{width:20px;height:20px;accent-color:#1479e9}.control{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:15px 0}input[type=number]{padding:11px;border:1px solid #d5deeb;border-radius:9px;width:105px;font-size:15px}button{background:#1678e8;border:0;border-radius:9px;color:white;padding:11px 16px;font-weight:700;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}.danger{background:#d64242}.remaining{font-size:24px;font-weight:800;color:#146bd0}.chartcard{min-width:0}.chartbox{height:235px;position:relative}.progress{height:12px;background:#e7edf6;border-radius:12px;overflow:hidden;margin:14px 0}.fill{height:100%;width:0;background:linear-gradient(90deg,#28b987,#127bdc);transition:width .3s}.notice{background:#fff6e9;color:#87571a;border-radius:12px;padding:13px;margin:12px 0;font-size:13px}.ok{color:#138653}.error{color:#d23b3b}footer{color:#718099;text-align:center;font-size:12px;padding:20px}@media(max-width:950px){.stats,.charts{grid-template-columns:repeat(2,minmax(0,1fr))}.slots{grid-template-columns:1fr}}@media(max-width:600px){header{padding:18px;align-items:flex-start;flex-direction:column}main{padding:16px}.stats,.charts{grid-template-columns:1fr}.card{padding:18px}.value{font-size:27px}}
+</style></head><body>
+<header><div><h1>☀️ Solar Mobile Charging Station</h1><div class="muted">Live IoT monitoring & three-slot charging management</div></div><span class="badge" id="connection">Connecting…</span></header>
+<main>
+<div class="notice" id="message">Connecting to Firebase. Relay commands require authorized database write access.</div>
+<h2 class="section">Live Energy Monitoring</h2>
+<section class="stats">
+<div class="card stat"><div class="muted">Solar Voltage</div><div class="value"><span id="sv">--</span> <span class="unit">V</span></div></div>
+<div class="card stat"><div class="muted">Solar Current</div><div class="value"><span id="si">--</span> <span class="unit">A</span></div></div>
+<div class="card stat"><div class="muted">Solar Power (calculated)</div><div class="value"><span id="sp">--</span> <span class="unit">W</span></div></div>
+<div class="card stat"><div class="muted">Battery Voltage</div><div class="value"><span id="bv">--</span> <span class="unit">V</span></div></div>
+<div class="card stat"><div class="muted">Battery Current</div><div class="value"><span id="bi">--</span> <span class="unit">A</span></div></div>
+<div class="card stat"><div class="muted">Battery Percentage</div><div class="value"><span id="bp">--</span> <span class="unit">%</span></div><div class="progress"><div class="fill" id="batterybar"></div></div></div>
+</section>
+<div class="card"><h2>Battery Status</h2><div class="stats">
+<div><div class="muted">SOC — State of Charge</div><div class="value" id="soc">--</div></div>
+<div><div class="muted">SOD — State of Discharge (100 − SOC)</div><div class="value" id="sod">--</div></div>
+<div><div class="muted">Charging / Discharging State</div><div class="value" style="font-size:21px" id="state">Unknown</div></div></div>
+<div class="muted">SOC uses the reported battery percentage when the SOC database field is empty. SOD is the complementary percentage, not a measured discharge current. Charging state cannot be reliably inferred without signed battery current or charger status.</div></div>
+<h2 class="section">Charging Slots</h2><section class="slots" id="slots"></section>
+<h2 class="section">Live Trends</h2><section class="charts">
+<div class="card chartcard"><h2>Solar Voltage & Current</h2><div class="chartbox"><canvas id="solarChart"></canvas></div></div>
+<div class="card chartcard"><h2>Battery Voltage & Current</h2><div class="chartbox"><canvas id="batteryChart"></canvas></div></div>
+<div class="card chartcard"><h2>Solar Power & Battery %</h2><div class="chartbox"><canvas id="powerChart"></canvas></div></div>
+</section>
+<div class="card"><h2>System Information</h2><div class="muted">Database node: <strong>/Mobile_Charging_Station_5774</strong></div><div class="muted">Last update received: <span id="updated">--</span></div><div class="muted">Charts show samples collected while this page remains open, up to 60 samples. Reloading clears the chart history.</div></div>
+</main><footer>Solar-Powered Wireless Mobile Charging System • IoT Dashboard</footer>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getDatabase,ref,onValue,set} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+const firebaseConfig={
+apiKey:"AIzaSyAr4IYnykpwovqOJWzfBd7abVdAma_Ig3Q",
+authDomain:"diet-planner-3bdf3.firebaseapp.com",
+databaseURL:"https://diet-planner-3bdf3-default-rtdb.firebaseio.com",
+projectId:"diet-planner-3bdf3",
+storageBucket:"diet-planner-3bdf3.firebasestorage.app",
+messagingSenderId:"927878354911",
+appId:"1:927878354911:web:2e616b171a267b9910566a",
+measurementId:"G-MSYWCM58MT"
+};
+const root="/Mobile_Charging_Station_5774",app=initializeApp(firebaseConfig),db=getDatabase(app);
+const $=id=>document.getElementById(id);
+const fmt=(v,d=2)=>v===null||v===undefined||v===""||!Number.isFinite(Number(v))?"--":Number(v).toFixed(d);
+const num=v=>v===null||v===undefined||v===""?null:(Number.isFinite(Number(v))?Number(v):null);
+const clamp=v=>Math.min(100,Math.max(0,v));
+const info=(msg,error=false)=>{$("message").textContent=msg;$("message").className="notice"+(error?" error":"")};
+let current={},slots=[{label:"Wireless Charging",detail:"Slot 1 • Wireless pad",relay:"Relay1"},{label:"Wired Charging",detail:"Slot 2 • USB Type-C / Lightning",relay:"Relay2"},{label:"Wired Charging",detail:"Slot 3 • USB Type-C / Lightning",relay:"Relay3"}];
+const timers=slots.map(()=>({end:0,interval:null,busy:false}));
+$("slots").innerHTML=slots.map((s,i)=>`<div class="card"><div class="slothead"><div><h2>${s.label}</h2><div class="muted">${s.detail}</div></div><label class="switch"><input type="checkbox" id="toggle${i}" disabled>ON</label></div><div class="control"><label for="duration${i}" class="muted">Duration (minutes)</label><input id="duration${i}" type="number" min="1" max="1440" value="30"></div><div class="control"><button id="start${i}" disabled>Start Timed Charging</button><button class="danger" id="stop${i}" disabled>Stop</button></div><div class="muted">Remaining Charging Time</div><div class="remaining" id="remaining${i}">Not scheduled</div><div class="muted" id="status${i}">Waiting for live status</div></div>`).join("");
+let connected=false;
+async function command(i,on){if(!connected||timers[i].busy)return false;timers[i].busy=true;updateButtons();try{await set(ref(db,root+"/"+slots[i].relay),on?1:0);info(`${slots[i].detail}: ${on?"ON":"OFF"} command confirmed by Firebase.`);return true}catch(e){info("Relay command failed: "+e.message,true);return false}finally{timers[i].busy=false;updateButtons()}}
+function clearTimer(i){if(timers[i].interval)clearInterval(timers[i].interval);timers[i].interval=null;timers[i].end=0;$("remaining"+i).textContent="Not scheduled"}
+function updateButtons(){slots.forEach((s,i)=>{let on=Number(current[s.relay])===1;$("toggle"+i).checked=on;$("toggle"+i).disabled=!connected||timers[i].busy;$("start"+i).disabled=!connected||timers[i].busy;$("stop"+i).disabled=!connected||timers[i].busy;$("status"+i).textContent="Hardware relay: "+(on?"ON":"OFF")+(timers[i].end?" • Timer active":"")})}
+slots.forEach((s,i)=>{
+$("toggle"+i).addEventListener("change",async e=>{let ok=await command(i,e.target.checked);if(ok)clearTimer(i);else updateButtons()});
+$("start"+i).addEventListener("click",async()=>{let m=Number($("duration"+i).value);if(!Number.isInteger(m)||m<1||m>1440){info("Choose a duration between 1 and 1440 whole minutes.",true);return}if(!await command(i,true))return;clearTimer(i);timers[i].end=Date.now()+m*60000;tick(i);timers[i].interval=setInterval(()=>tick(i),1000);updateButtons()});
+$("stop"+i).addEventListener("click",async()=>{if(await command(i,false))clearTimer(i)});
+});
+async function tick(i){let ms=timers[i].end-Date.now();if(ms<=0){clearTimer(i);await command(i,false);return}let sec=Math.ceil(ms/1000);$("remaining"+i).textContent=`${String(Math.floor(sec/3600)).padStart(2,"0")}:${String(Math.floor(sec%3600/60)).padStart(2,"0")}:${String(sec%60).padStart(2,"0")}`}
+function chart(id,names,colors){return new Chart($(id),{type:"line",data:{labels:[],datasets:names.map((name,i)=>({label:name,data:[],borderColor:colors[i],backgroundColor:colors[i],tension:.32,pointRadius:1,spanGaps:true,yAxisID:i?"right":"left"}))},options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"index",intersect:false},scales:{left:{type:"linear",position:"left"},right:{type:"linear",position:"right",grid:{drawOnChartArea:false}}}}})}
+const charts=[chart("solarChart",["Voltage (V)","Current (A)"],["#1678e8","#1fb58b"]),chart("batteryChart",["Voltage (V)","Current (A)"],["#7955d6","#e99c20"]),chart("powerChart",["Power (W)","Battery (%)"],["#ec7855","#147cc8"])];
+let lastSample=0;
+function addSamples(values){let t=Date.now();if(t-lastSample<3000)return;lastSample=t;charts.forEach((ch,k)=>{ch.data.labels.push(new Date().toLocaleTimeString());values[k].forEach((v,i)=>ch.data.datasets[i].data.push(v));if(ch.data.labels.length>60){ch.data.labels.shift();ch.data.datasets.forEach(d=>d.data.shift())}ch.update("none")})}
+onValue(ref(db,root),snap=>{
+connected=true;$("connection").textContent="● Firebase Connected";$("connection").className="badge ok";current=snap.val()||{};
+let sv=num(current.S_Voltage),si=num(current.S_Current),bv=num(current.B_Voltage),bi=num(current.B_Current),bp=num(current.B_Percentage),power=sv!==null&&si!==null?sv*si:null;
+[["sv",sv],["si",si],["sp",power],["bv",bv],["bi",bi]].forEach(([id,v])=>$(id).textContent=fmt(v));
+$("bp").textContent=bp===null?"--":fmt(bp,0);$("batterybar").style.width=(bp===null?0:clamp(bp))+"%";
+let soc=num(current.SOC);if(soc===null)soc=bp;let sod=num(current.SOD);if(sod===null&&soc!==null)sod=100-soc;
+$("soc").textContent=soc===null?"--":fmt(soc,1)+"%";$("sod").textContent=sod===null?"--":fmt(sod,1)+"%";
+$("state").textContent="Not available";$("updated").textContent=new Date().toLocaleString();
+slots.forEach((s,i)=>{if(timers[i].end&&Number(current[s.relay])!==1){clearTimer(i);info(`${s.detail} was switched off externally; local timer cancelled.`)}});
+updateButtons();addSamples([[sv,si],[bv,bi],[power,bp]]);
+},e=>{connected=false;$("connection").textContent="● Disconnected";$("connection").className="badge error";info("Firebase read failed: "+e.message+" Check database rules and network.",true);updateButtons()});
+window.addEventListener("beforeunload",()=>{if(timers.some(t=>t.end))console.warn("Timers are browser-local. Closing the page does not switch off relays.")});
+</script></body></html>
